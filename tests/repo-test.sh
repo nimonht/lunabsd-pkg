@@ -130,8 +130,13 @@ if [ "$EXPECT_SIGNED" = yes ]; then
 		else pkg repo -q "$_u" > /dev/null < /dev/null; fi
 		conf LunaBSD "$_u" yes
 		P update -f > "$WORK/refused-$_how.log" 2>&1; _rc=$?
-		ok "signed with $_how key: pkg update refuses it" refused "$([ "$_rc" -ne 0 ] && echo refused || echo "accepted (exit 0)")"
-		[ "$_rc" -ne 0 ] || { echo "  pkg update said:"; sed 's/^/    /' "$WORK/refused-$_how.log"; echo "  the configuration:"; sed 's/^/    /' "$RC"/*.conf; }
+		# pkg 2.9 says "Invalid signature, removing repository" and exits 0:
+		# what counts is that it offers nothing from it afterwards
+		_n=$(P rquery -r LunaBSD '%n' 2> /dev/null | wc -l | tr -d ' ')
+		ok "signed with $_how key: pkg will not use it" "0 packages" "$_n packages"
+		grep -q 'Invalid signature\|No signature' "$WORK/refused-$_how.log"; ok "... and says why" 0 $?
+		info "pkg update's exit status after the bad signature: $_rc"
+		[ "$_n" = 0 ] || { echo "  pkg update said:"; sed 's/^/    /' "$WORK/refused-$_how.log"; }
 	done
 fi
 

@@ -21,6 +21,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     steps:
@@ -44,7 +45,7 @@ jobs:
           echo "EXPECT_SIGNED=yes" >> "$GITHUB_ENV"
 
       - name: Build and test on FreeBSD
-        uses: vmactions/freebsd-vm@v1
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0 (pinned: the signing key passes through it)
         with:
           release: "15.1"
           usesh: true
@@ -61,6 +62,12 @@ jobs:
               sh build.sh work site
             fi
             sh tests/repo-test.sh work site
+
+      - name: Signed, and no package goes back
+        if: env.PUBLISH == 'true'
+        run: |
+          curl -fsS -o published-versions.txt https://nimonht.github.io/lunabsd-pkg/versions.txt || : > published-versions.txt
+          sh tools/check-site.sh site published-versions.txt
 
       - name: The site
         if: env.PUBLISH == 'true'

@@ -48,9 +48,12 @@ every push, pull request and every six hours (new commits of the sources);
 on `main` it signs and deploys to GitHub Pages. Pull requests are never
 signed or published.
 
-Versions are `DISTRO_VERSION.COUNT`: lunabsd-setup's `distro.conf` version
-and the number of commits of the package's source at its ref, so every
-commit is a new version and the same commit the same one.
+Versions are `DISTRO_VERSION.COUNT_REVISION`: lunabsd-setup's `distro.conf`
+version, the number of commits of the package's source at its ref (every
+commit is a new version, the same commit the same one) and
+`packages/REVISION`, raised when the packaging changes but the sources do not.
+Before publishing, `tools/check-site.sh` refuses a catalogue that is not
+signed and a version that goes back (or repeats from another commit).
 
 ## The signing key
 

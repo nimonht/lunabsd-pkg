@@ -34,8 +34,11 @@ done
 
 _dv=$(sed -n 's/^DISTRO_VERSION="\([^"]*\)".*/\1/p' "$WORK/src/lunabsd-setup/distro.conf")
 [ -n "$_dv" ] || die "no DISTRO_VERSION in lunabsd-setup's distro.conf"
-# NAME COUNT ... -> NAME DISTRO_VERSION.COUNT ...
-awk -v dv="$_dv" '{ $2 = dv "." $2; print }' "$WORK/versions.part" > "$WORK/versions"
+# NAME COUNT ... -> NAME DISTRO_VERSION.COUNT[_REVISION] ...: packages/REVISION
+# goes up when the packaging changes but the sources do not (pkg upgrades only
+# to a higher version; 0.1.95_1 is higher than 0.1.95)
+_rev=$(tr -cd '0-9' < "$HERE/packages/REVISION" 2> /dev/null)
+awk -v dv="$_dv" -v rev="${_rev:-0}" '{ $2 = dv "." $2 (rev > 0 ? "_" rev : ""); print }' "$WORK/versions.part" > "$WORK/versions"
 rm -f "$WORK/versions.part"
 
 # The parts that are packages of their own; never installer/ (the live image's)

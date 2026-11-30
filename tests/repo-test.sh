@@ -37,12 +37,33 @@ owner_of() { pkg which -q "$1" 2>/dev/null | sed 's/-[^-]*$//'; }
 names() { pkg query -g '%n' 'lunabsd-*' 2>/dev/null | sort | tr '\n' ' '; }
 
 info "pkg $(pkg -v), ABI $ABI"
+say() { printf '\n### %s\n' "$*"; }
+
+say "every file of the tree is in exactly one package"
+# the tree's files, without installer/ (no package has it), against the plists
+(cd "$WORK/tree" && find . \( -type f -o -type l \) ! -path './installer/*' | sed 's|^\./|share/freebsd-setup/|' | LC_ALL=C sort) > "$WORK/tree.files"
+cat "$WORK/stage/"*.plist | grep -v '^@' | grep -v '^sbin/freebsd-setup$' | LC_ALL=C sort > "$WORK/plist.files"
+ok "the packages have every file of the tree" "" "$(comm -23 "$WORK/tree.files" "$WORK/plist.files" | head -5 | tr '\n' ' ')"
+ok "... and nothing that is not in it" "" "$(comm -13 "$WORK/tree.files" "$WORK/plist.files" | head -5 | tr '\n' ' ')"
+ok "... each file in one package only" "" "$(LC_ALL=C sort "$WORK/plist.files" | uniq -d | head -5 | tr '\n' ' ')"
+ok "files/caelestia/ (lunabsd-setup's own) is in lunabsd-setup" yes \
+	"$(grep -q '^share/freebsd-setup/files/caelestia/' "$WORK/stage/lunabsd-setup.plist" && echo yes || echo no)"
+
+# the key systems get (the tree's files/pkg) must be the one the catalogues are signed with
+if [ "$EXPECT_SIGNED" = yes ] && [ -f "$WORK/tree/files/pkg/lunabsd.pub" ]; then
+	_km=no
+	for _k in "$WORK/tree/files/pkg/lunabsd.pub" "$WORK/tree/files/pkg/retired/"*.pub; do
+		[ -f "$_k" ] && cmp -s "$_k" "$HERE/keys/lunabsd.pub" && _km=yes
+	done
+	ok "systems have the signing key (lunabsd-setup's files/pkg)" yes "$_km"
+elif [ "$EXPECT_SIGNED" = yes ]; then
+	info "lunabsd-setup at this ref has no files/pkg/lunabsd.pub yet: the key systems get is not checked"
+fi
+
 [ -d "$CAT" ] || { echo "FAIL: no catalogue for this system's ABI ($ABI) in $SITE"; exit 1; }
 _sig=no
 tar -tf "$CAT/packagesite.pkg" 2>/dev/null | grep -qx signature && _sig=yes
 ok "the catalogue is signed: $EXPECT_SIGNED" "$EXPECT_SIGNED" "$_sig"
-
-say() { printf '\n### %s\n' "$*"; }
 
 say "the catalogue"
 conf LunaBSD "$CAT" "$EXPECT_SIGNED"
@@ -73,7 +94,8 @@ ok "files are root's" "root:wheel" "$(stat -f %Su:%Sg "$SHARE/setup.sh")"
 pkg check -s -q lunabsd-setup lunabsd-branding lunabsd-caelestia > /dev/null 2>&1; ok "pkg check: every file as packaged" 0 $?
 # lunabsd-setup's tools/compose.sh numbers the tree as this repository numbers the package
 if [ -f "$SHARE/TREE_VERSION" ]; then
-	ok "TREE_VERSION is the package's version" "$(version_of lunabsd-setup)" "$(awk 'NR == 1 { print $1 }' "$SHARE/TREE_VERSION")"
+	_tv=$(version_of lunabsd-setup)
+	ok "TREE_VERSION is the package's version (without the packaging revision)" "${_tv%%_*}" "$(awk 'NR == 1 { print $1 }' "$SHARE/TREE_VERSION")"
 else info "the tree has no TREE_VERSION (a lunabsd-setup from before it)"; fi
 
 say "reproducible: the same commit gives the same package"
@@ -101,7 +123,10 @@ P install -y lunabsd-setup > /dev/null 2>&1
 ok "(all three installed again)" "lunabsd-branding lunabsd-caelestia lunabsd-setup " "$(names)"
 
 say "an upgrade: a changed file arrives, a dropped one goes"
-_v=$(version_of lunabsd-setup) _v2="$(version_of lunabsd-setup).1"
+# one more version part, the packaging revision kept: 0.1.95_1 -> 0.1.95.1_1
+_v=$(version_of lunabsd-setup)
+_vb=${_v%%_*}
+_v2="$_vb.1${_v#"$_vb"}"
 _st2="$WORK/stage2"
 rm -rf "$_st2" "$WORK/pkgs2" "$WORK/site2"
 mkdir -p "$WORK/pkgs2" "$WORK/site2/All"

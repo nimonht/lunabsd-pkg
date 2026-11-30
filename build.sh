@@ -57,11 +57,11 @@ while read -r _name _version _epoch _commit _place; do
 	mkdir -p "$_st/$SHARE"
 	if [ "$_place" = . ]; then
 		# the root of the tree: not the parts that are packages of their own,
-		# nor installer/ (the live image's graphical installer)
-		_ex=""
-		for _p in $_others installer; do _ex="$_ex --exclude ./$_p"; done
-		# shellcheck disable=SC2086 # one word per option
-		(cd "$WORK/tree" && tar -cf - $_ex .) | tar -xf - -C "$_st/$SHARE"
+		# nor installer/ (the live image's graphical installer). Removed by
+		# path after the copy: tar's --exclude also drops folders of the same
+		# name deeper down (files/caelestia/ is lunabsd-setup's own).
+		(cd "$WORK/tree" && tar -cf - .) | tar -xf - -C "$_st/$SHARE"
+		for _p in $_others installer; do rm -rf "${_st:?}/$SHARE/$_p"; done
 		mkdir -p "$_st/usr/local/sbin"
 		ln -s "/$SHARE/setup.sh" "$_st/usr/local/sbin/freebsd-setup"
 	else

@@ -53,7 +53,10 @@ write <code>/usr/local/etc/pkg/repos/LunaBSD.conf</code>
 <tr><th>Package</th><th>Version</th><th>Source</th></tr>
 EOF
 while read -r _n _v _e _c _p; do
-	_repo=$(awk -v n="$_n" '$1 == n { print $2 }' "$(dirname "$0")/../sources.conf")
+	# (files of the tree come from lunabsd-setup)
+	_rn=$_n
+	[ "$_p" = files ] && _rn=lunabsd-setup
+	_repo=$(cat "$(dirname "$0")/../sources.conf" "$(dirname "$0")/../apps.conf" | awk -v n="$_rn" '$1 == n { print $2; exit }')
 	printf '<tr><td>%s</td><td>%s</td><td><a href="https://github.com/%s/commit/%s">%s</a></td></tr>\n' \
 		"$(printf %s "$_n" | esc)" "$(printf %s "$_v" | esc)" "$_repo" "$_c" "$(printf %.12s "$_c")"
 done < "$VERSIONS"

@@ -42,10 +42,21 @@ say() { printf '\n### %s\n' "$*"; }
 say "every file of the tree is in exactly one package"
 # the tree's files, without installer/ (no package has it), against the plists
 (cd "$WORK/tree" && find . \( -type f -o -type l \) ! -path './installer/*' | sed 's|^\./|share/freebsd-setup/|' | LC_ALL=C sort) > "$WORK/tree.files"
-cat "$WORK/stage/"*.plist | grep -v '^@' | grep -v '^sbin/freebsd-setup$' | LC_ALL=C sort > "$WORK/plist.files"
+# (the tree's packages only: lunabsd-helper installs files of the tree elsewhere)
+for _n in $(awk '$5 != "files" && $5 != "cargo" { print $1 }' "$WORK/versions"); do
+	cat "$WORK/stage/$_n.plist"
+done | grep -v '^@' | grep -v '^sbin/freebsd-setup$' | LC_ALL=C sort > "$WORK/plist.files"
 ok "the packages have every file of the tree" "" "$(comm -23 "$WORK/tree.files" "$WORK/plist.files" | head -5 | tr '\n' ' ')"
 ok "... and nothing that is not in it" "" "$(comm -13 "$WORK/tree.files" "$WORK/plist.files" | head -5 | tr '\n' ' ')"
 ok "... each file in one package only" "" "$(LC_ALL=C sort "$WORK/plist.files" | uniq -d | head -5 | tr '\n' ' ')"
+if awk '$1 == "lunabsd-helper" { f = 1 } END { exit !f }' "$WORK/versions"; then
+	ok "lunabsd-helper: the helper and its polkit actions, from the tree" \
+		"libexec/lunabsd-helper share/polkit-1/actions/org.lunabsd.helper.policy " \
+		"$(grep -v '^@' "$WORK/stage/lunabsd-helper.plist" | tr '\n' ' ')"
+	cmp -s "$WORK/tree/files/helper/lunabsd-helper" "$WORK/stage/lunabsd-helper/usr/local/libexec/lunabsd-helper"
+	ok "... the same helper as the tree's" 0 $?
+	ok "... which can be run" 755 "$(stat -f %Lp "$WORK/stage/lunabsd-helper/usr/local/libexec/lunabsd-helper")"
+else info "no lunabsd-helper (lunabsd-setup at this ref has no files/helper/)"; fi
 ok "files/caelestia/ (lunabsd-setup's own) is in lunabsd-setup" yes \
 	"$(grep -q '^share/freebsd-setup/files/caelestia/' "$WORK/stage/lunabsd-setup.plist" && echo yes || echo no)"
 

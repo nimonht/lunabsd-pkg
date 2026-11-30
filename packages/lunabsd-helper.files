@@ -1,0 +1,4 @@
+# lunabsd-helper: files of the tree (lunabsd-setup's files/helper/), installed
+# where pkexec and polkit look for them. FROM (in the tree) TO (under /usr/local) MODE
+files/helper/lunabsd-helper              libexec/lunabsd-helper                              0755
+files/helper/org.lunabsd.helper.policy   share/polkit-1/actions/org.lunabsd.helper.policy    0644

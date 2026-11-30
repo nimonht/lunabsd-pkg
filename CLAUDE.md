@@ -6,9 +6,13 @@ tabs, user-facing text for non-experts, never claim something works unless it
 ran (say where: CI's FreeBSD VM, the dev VM, real hardware).
 
 - Packages are named `lunabsd-*`, never replace a FreeBSD package, and are
-  architecture-independent (`abi: FreeBSD:15:*`) until a compiled one comes
-  (lunabsd-hello): that one is built for the oldest 15.x in use, per package
-  branch, against that branch's Qt.
+  architecture-independent (`abi: FreeBSD:15:*`), except the compiled apps
+  (apps.conf: lunabsd-hello), built on FreeBSD 15.1 (LunaBSD's release) per
+  package branch, against that branch's Qt, by tools/build-app.sh in a VM
+  of their own: cargo never runs where the signing key is.
+- `lunabsd-helper` (from lunabsd-setup's tree) must never depend on
+  `lunabsd-setup`: installing the apps would then put that package over a
+  plain copy of the tree that is newer than it.
 - Nothing under `/etc`, `/usr/local/etc` or a home folder in any package: pkg
   would replace files users edit. Those stay marker files written by stages.
 - `build.sh` and `tests/repo-test.sh` need FreeBSD (pkg); `tools/prepare.sh`
@@ -19,8 +23,10 @@ ran (say where: CI's FreeBSD VM, the dev VM, real hardware).
   Only `main` (push, schedule, dispatch) is signed and deployed.
 
 ```sh
-sh tools/prepare.sh work                         # SOURCES_FROM=.. : from the checkouts next to this one
+sh tools/prepare.sh work                         # SOURCES_FROM=.. : from the checkouts next to this one; APPS=no: without the apps
 sh build.sh work site                            # FreeBSD
 sh tests/repo-test.sh work site                  # FreeBSD, as root, throwaway machine
+sh tools/build-app.sh work apps/latest           # FreeBSD (that branch's packages), as root, throwaway machine
+sh tests/app-test.sh work site latest            # FreeBSD, as root, a fresh throwaway machine
 shellcheck -s sh -S warning build.sh tools/*.sh tests/*.sh
 ```

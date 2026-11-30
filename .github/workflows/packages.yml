@@ -1,11 +1,23 @@
 name: Packages
 
-# Builds the packages from the sources' refs (sources.conf), tests them on
-# FreeBSD, and on main publishes the signed catalogues to GitHub Pages.
-# The schedule picks up new commits of the source repositories.
+# Builds the packages from the sources' refs (sources.conf, apps.conf), tests
+# them on FreeBSD, and on main publishes the signed catalogues to GitHub
+# Pages. The schedule picks up new commits of the source repositories.
+#
+#   prepare   the sources and the tree (Linux)
+#   apps      the compiled apps, per package branch, in a FreeBSD VM of that
+#             branch: no secret there (cargo runs the crates' build scripts)
+#   build     the other packages, every catalogue (signed on main), repo-test
+#   app-test  each branch's catalogue on a fresh FreeBSD VM: the apps installed
+#             and run as a user, real actions through pkexec and the helper
+#   deploy    main only, after every test passed
+#
+# On a branch other than main, each source is taken at the branch of the same
+# name where it has one (tools/prepare.sh SOURCES_BRANCH): a change that
+# crosses repositories is built and tested together before anything is merged.
 on:
   push:
-    branches: [main]
+    branches: ["**"]
   pull_request:
   workflow_dispatch:
   schedule:
@@ -18,12 +30,13 @@ concurrency:
   group: packages-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+
 jobs:
-  build:
+  prepare:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -31,7 +44,85 @@ jobs:
         run: shellcheck -s sh -S warning build.sh tools/*.sh tests/*.sh
 
       - name: Sources and the tree
-        run: sh tools/prepare.sh work
+        env:
+          SOURCES_BRANCH: ${{ github.ref != 'refs/heads/main' && (github.head_ref || github.ref_name) || '' }}
+        run: |
+          [ "$PUBLISH" != true ] || [ -z "$SOURCES_BRANCH" ] || { echo "::error::main builds from sources.conf only"; exit 1; }
+          sh tools/prepare.sh work
+          tar -cf work.tar work
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: work
+          path: work.tar
+          retention-days: 3
+
+  apps:
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [quarterly, latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      BRANCH: ${{ matrix.branch }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: work
+
+      - name: Build the apps on FreeBSD 15.1 (${{ matrix.branch }})
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        with:
+          release: "15.1"
+          usesh: true
+          mem: 8192
+          envs: "BRANCH"
+          prepare: |
+            mkdir -p /usr/local/etc/pkg/repos
+            # as lunabsd-setup's stages/base.sh: FreeBSD 15's repository names
+            printf 'FreeBSD-ports: { url: "pkg+https://pkg.FreeBSD.org/${ABI}/%s" }\n' "$BRANCH" > /usr/local/etc/pkg/repos/FreeBSD.conf
+            env ASSUME_ALWAYS_YES=yes pkg bootstrap -f > /dev/null
+          run: |
+            set -eu
+            # the build happens outside the folder that is copied back
+            mkdir -p /var/tmp/w
+            tar -xf work.tar -C /var/tmp/w
+            export CARGO_TARGET_DIR=/var/tmp/cargo-target
+            sh tools/build-app.sh /var/tmp/w/work "apps/$BRANCH"
+            ls -l "apps/$BRANCH"
+            tar -cf "apps-$BRANCH.tar" apps
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps-${{ matrix.branch }}
+          path: apps-${{ matrix.branch }}.tar
+          retention-days: 3
+
+  build:
+    needs: apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: work
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: apps-*
+          merge-multiple: true
+
+      - name: The tree and the apps
+        run: |
+          tar -xf work.tar
+          for t in apps-*.tar; do tar -xf "$t"; done
+          mkdir -p apps
+          mv apps work/apps
+          rm -f work.tar apps-*.tar
+          ls -lR work/apps
 
       - name: Signing key (main only; nothing is published unsigned)
         if: env.PUBLISH == 'true'
@@ -69,14 +160,57 @@ jobs:
           curl -fsS -o published-versions.txt https://nimonht.github.io/lunabsd-pkg/versions.txt || : > published-versions.txt
           sh tools/check-site.sh site published-versions.txt
 
-      - name: The site
+      - name: The site, for the tests
+        run: tar -cf site.tar site
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site.tar
+          retention-days: 3
+
+      - name: The site, for GitHub Pages
         if: env.PUBLISH == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
-  deploy:
+  app-test:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        branch: [quarterly, latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BRANCH: ${{ matrix.branch }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: work
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - name: The site
+        run: |
+          tar -xf work.tar
+          tar -xf site.tar
+          rm -f work.tar site.tar
+          [ "$PUBLISH" != true ] || echo "EXPECT_SIGNED=yes" >> "$GITHUB_ENV"
+
+      - name: Install and run the apps on a fresh FreeBSD 15.1 (${{ matrix.branch }})
+        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        with:
+          release: "15.1"
+          usesh: true
+          mem: 4096
+          envs: "BRANCH EXPECT_SIGNED"
+          run: sh tests/app-test.sh work site "$BRANCH"
+
+  deploy:
+    needs: [build, app-test]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:

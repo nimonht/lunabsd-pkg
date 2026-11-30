@@ -1,0 +1,18 @@
+# lunabsd-hello: the welcome app (compiled: tools/build-app.sh adds abi,
+# version and deps, per package branch).
+name: "lunabsd-hello"
+origin: "lunabsd/lunabsd-hello"
+comment: "LunaBSD's welcome app: updates, software, settings"
+www: "https://github.com/nimonht/lunabsd-hello"
+maintainer: "nimonht@users.noreply.github.com"
+prefix: "/usr/local"
+categories: [ "sysutils" ]
+licenselogic: "single"
+licenses: [ "BSD2CLAUSE" ]
+desc: <<EOD
+LunaBSD Hello welcomes you on a new LunaBSD system: where the guide is and how
+to report a problem, updating the system, installing software, the services
+LunaBSD sets up (firewall, remote login, printing, ...) and tidying up. It
+opens at login until "Show at start" is switched off. Changes go through
+lunabsd-helper and ask for your password.
+EOD

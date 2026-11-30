@@ -1,0 +1,21 @@
+# lunabsd-helper: the root helper of LunaBSD's apps. build.sh adds version and deps.
+name: "lunabsd-helper"
+origin: "lunabsd/lunabsd-helper"
+comment: "Lets LunaBSD's apps install software and switch services, after a password"
+www: "https://github.com/nimonht/lunabsd-setup"
+maintainer: "nimonht@users.noreply.github.com"
+prefix: "/usr/local"
+abi: "FreeBSD:15:*"
+categories: [ "sysutils" ]
+licenselogic: "single"
+licenses: [ "BSD2CLAUSE" ]
+desc: <<EOD
+The small program LunaBSD Hello and the package installer run as root, through
+pkexec, to install and remove packages, update the system (sysup), tidy up
+(pkg autoremove, pkg clean) and switch a few services on or off. It takes only
+those fixed requests, checks every package and service name, and never removes
+what the desktop needs to start. Each kind of request is its own polkit action,
+so allowing one allows nothing else. It is used through pkexec (polkit, which
+the apps depend on): /usr/local/libexec/lunabsd-helper and
+/usr/local/share/polkit-1/actions/org.lunabsd.helper.policy.
+EOD

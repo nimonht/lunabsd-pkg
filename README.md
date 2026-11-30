@@ -26,34 +26,59 @@ and the public key [`keys/lunabsd.pub`](keys/lunabsd.pub) at that path.
 | `lunabsd-setup` | [lunabsd-setup](https://github.com/nimonht/lunabsd-setup) | `/usr/local/share/freebsd-setup` (the tree, without the parts below and the live image's `installer/`), `/usr/local/sbin/freebsd-setup` |
 | `lunabsd-branding` | [lunabsd-branding](https://github.com/nimonht/lunabsd-branding) | `/usr/local/share/freebsd-setup/branding` |
 | `lunabsd-caelestia` | [lunabsd-caelestia](https://github.com/nimonht/lunabsd-caelestia) | `/usr/local/share/freebsd-setup/caelestia` |
+| `lunabsd-helper` | [lunabsd-setup](https://github.com/nimonht/lunabsd-setup)'s `files/helper/` | `/usr/local/libexec/lunabsd-helper`, its polkit actions in `/usr/local/share/polkit-1/actions` |
+| `lunabsd-hello` | [lunabsd-hello](https://github.com/nimonht/lunabsd-hello) (compiled) | `/usr/local/bin/lunabsd-hello`, its menu entry and icon |
 
-`lunabsd-setup` depends on the other two. The packages hold the scripts and
+`lunabsd-setup` depends on `lunabsd-branding` and `lunabsd-caelestia`;
+`lunabsd-hello` on `lunabsd-helper` and FreeBSD's Qt 6, polkit and IBM Plex
+fonts. `lunabsd-helper` (and with it `lunabsd-hello`) is built only once
+lunabsd-setup's `main` has `files/helper/`. The packages hold the scripts and
 artwork; what they set up (services, configuration, the desktop) changes when
 the stages run again (`doas freebsd-setup`).
 
 ## How it is built
 
-- `sources.conf` names each package's repository and ref (`main`).
+- `sources.conf` names each package's repository and ref (`main`);
+  `apps.conf` the compiled apps'; `packages/*.files` the files of the tree
+  that a package installs elsewhere (`lunabsd-helper`).
 - `tools/prepare.sh WORK` clones them and composes the tree with
   lunabsd-setup's `tools/compose.sh` (any system with git).
 - `build.sh WORK SITE` (FreeBSD) makes the packages with `pkg create` from a
   manifest (`packages/*.ucl`, no ports tree) and the catalogues with
   `pkg repo`, signed when `PKG_SIGNING_KEY_FILE` names the key.
+- `tools/build-app.sh WORK OUT` (FreeBSD, as root, on a throwaway machine)
+  builds each app with `cargo build --release --locked` against the Qt of the
+  package branch the machine uses, runs its `--self-test` and packages it
+  (`abi: FreeBSD:15:amd64`, dependencies at that branch's versions). Never
+  where the signing key is: cargo runs the build scripts of the crates.
 - `tests/repo-test.sh WORK SITE` (FreeBSD, as root, on a throwaway machine)
   installs, upgrades and removes them, and checks that a catalogue without
   LunaBSD's signature is refused.
+- `tests/app-test.sh WORK SITE BRANCH` (FreeBSD, as root, on a fresh
+  throwaway machine) installs the apps from a branch's catalogue with
+  FreeBSD's packages of that branch, runs LunaBSD Hello as a user off screen
+  (its self-test, emptying the package cache and switching a service through
+  pkexec and the helper, show at start) and removes them.
 
-CI (`.github/workflows/packages.yml`) does all of it in a FreeBSD 15.1 VM on
-every push, pull request and every six hours (new commits of the sources);
-on `main` it signs and deploys to GitHub Pages. Pull requests are never
-signed or published.
+CI (`.github/workflows/packages.yml`) runs on every push, pull request and
+every six hours (new commits of the sources): the apps are built in a FreeBSD
+15.1 VM per package branch, the catalogues in another (signed on `main`),
+then each branch's catalogue is installed on a fresh VM; only on `main`, and
+only after all of that passed, it deploys to GitHub Pages. Other branches and
+pull requests are never signed or published; they build each source from the
+branch of the same name where it has one, so a change across repositories is
+tested before it is merged.
 
-Versions are `DISTRO_VERSION.COUNT_REVISION`: lunabsd-setup's `distro.conf`
+Versions are `DISTRO_VERSION.COUNT_REVISION` (an app: its `Cargo.toml`
+version instead of `DISTRO_VERSION`): lunabsd-setup's `distro.conf`
 version, the number of commits of the package's source at its ref (every
 commit is a new version, the same commit the same one) and
 `packages/REVISION`, raised when the packaging changes but the sources do not.
 Before publishing, `tools/check-site.sh` refuses a catalogue that is not
 signed and a version that goes back (or repeats from another commit).
+An app rebuilt against a newer Qt of its branch keeps its version (same
+commit): systems keep the build they have, which Qt's compatibility within
+Qt 6 lets run on the newer Qt.
 
 ## The signing key
 

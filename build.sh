@@ -7,14 +7,19 @@
 #   SITE/<ABI>/<branch>/            the catalogue (pkg repo): meta.conf, packagesite.pkg, data.pkg
 #   SITE/index.html, SITE/lunabsd.pub, SITE/versions.txt
 #
+# The compiled apps (apps.conf) are built before, per package branch, by
+# tools/build-app.sh in VMs of their own (never where the signing key is):
+# WORK/apps/<branch>/<package>-<version>.pkg, which this puts in that
+# branch's catalogues.
+#
 # PKG_SIGNING_KEY_FILE=FILE signs the catalogues with that RSA key (the CI's
 # secret; never in this repository). Without it they are unsigned: for pull
 # requests and tries, never published.
 #
-# Every catalogue has the same packages (they are architecture-independent,
-# abi FreeBSD:15:*): one per ABI, because a catalogue serves one ABI, and per
-# package branch, because LunaBSD.conf names the branch the system uses (its
-# compiled packages will be built against that branch's Qt).
+# Every catalogue has the same architecture-independent packages (abi
+# FreeBSD:15:*): one per ABI, because a catalogue serves one ABI, and per
+# package branch, because LunaBSD.conf names the branch the system uses: the
+# compiled apps are built against that branch's Qt.
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -52,10 +57,20 @@ mkdir -p "$WORK/stage" "$WORK/pkgs"
 _others=$(awk '$5 != "." { print $5 }' "$WORK/versions")
 
 while read -r _name _version _epoch _commit _place; do
+	[ "$_place" = cargo ] && continue
 	[ -f "$HERE/packages/$_name.ucl" ] || die "no packages/$_name.ucl"
 	_st="$WORK/stage/$_name"
 	mkdir -p "$_st/$SHARE"
-	if [ "$_place" = . ]; then
+	if [ "$_place" = files ]; then
+		# files of the tree, installed elsewhere (packages/NAME.files)
+		rm -rf "${_st:?}/usr"
+		grep -Ev '^[[:space:]]*(#|$)' "$HERE/packages/$_name.files" | while read -r _from _to _mode; do
+			[ -f "$WORK/tree/$_from" ] || die "$_name: the tree has no $_from"
+			mkdir -p "$(dirname "$_st/usr/local/$_to")"
+			cp "$WORK/tree/$_from" "$_st/usr/local/$_to"
+			chmod "$_mode" "$_st/usr/local/$_to"
+		done
+	elif [ "$_place" = . ]; then
 		# the root of the tree: not the parts that are packages of their own,
 		# nor installer/ (the live image's graphical installer). Removed by
 		# path after the copy: tar's --exclude also drops folders of the same
@@ -87,12 +102,21 @@ while read -r _name _version _epoch _commit _place; do
 	echo "built $_name $_version ($(wc -l < "$WORK/stage/$_name.plist" | tr -d ' ') plist lines, $(printf %.12s "$_commit"))"
 done < "$WORK/versions"
 
+_apps=$(awk '$5 == "cargo" { print $1 "-" $2 }' "$WORK/versions")
 rm -rf "$SITE"
 for _abi in $ABIS; do
 	for _br in $BRANCHES; do
 		_d="$SITE/$_abi/$_br"
 		mkdir -p "$_d/All"
 		cp "$WORK/pkgs/"*.pkg "$_d/All/"
+		# the apps built against this branch's Qt, for this ABI: every one, or no catalogue
+		for _a in $_apps; do
+			_f="$WORK/apps/$_br/$_a.pkg"
+			[ -f "$_f" ] || die "no $_a.pkg for $_br in $WORK/apps/$_br (tools/build-app.sh makes it)"
+			_fa=$(pkg query -F "$_f" '%q')
+			[ "$_fa" = "$_abi" ] || die "$_a.pkg ($_br) is for $_fa, not $_abi"
+			cp "$_f" "$_d/All/"
+		done
 		if [ -n "$KEY" ]; then pkg repo -q "$_d" "rsa:$KEY" < /dev/null
 		else pkg repo -q "$_d" < /dev/null; fi
 		[ -f "$_d/meta.conf" ] && [ -f "$_d/packagesite.pkg" ] || die "pkg repo made no catalogue in $_d"

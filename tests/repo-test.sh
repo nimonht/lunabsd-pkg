@@ -71,6 +71,10 @@ ok "caelestia/ belongs to lunabsd-caelestia" lunabsd-caelestia "$(owner_of "/usr
 ok "no package has installer/ (the live image's)" 0 "$(pkg query -g '%Fp' 'lunabsd-*' | grep -c "^$SHARE/installer/")"
 ok "files are root's" "root:wheel" "$(stat -f %Su:%Sg "$SHARE/setup.sh")"
 pkg check -s -q lunabsd-setup lunabsd-branding lunabsd-caelestia > /dev/null 2>&1; ok "pkg check: every file as packaged" 0 $?
+# lunabsd-setup's tools/compose.sh numbers the tree as this repository numbers the package
+if [ -f "$SHARE/TREE_VERSION" ]; then
+	ok "TREE_VERSION is the package's version" "$(version_of lunabsd-setup)" "$(awk 'NR == 1 { print $1 }' "$SHARE/TREE_VERSION")"
+else info "the tree has no TREE_VERSION (a lunabsd-setup from before it)"; fi
 
 say "reproducible: the same commit gives the same package"
 _t=$(mktemp -d)

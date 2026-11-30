@@ -55,6 +55,20 @@ commit is a new version and the same commit the same one.
 ## The signing key
 
 The private half exists only as the `PKG_SIGNING_KEY` secret of this
-repository's Actions; it is never written to the repository, a log or a
-local disk. A new key means a new `keys/lunabsd.pub` here and in
-lunabsd-setup, published (signed with the old key) before the switch.
+repository's Actions. It was made on 2026-11-30 in a memory-only temporary
+folder (tmpfs), uploaded as the secret and shredded a minute later; it is
+never in the repository or a log.
+
+A new key, without losing systems that have the old one (pkg drops a
+catalogue whose signature does not match and still exits 0, so a system
+that missed the change would silently stop getting updates):
+
+1. In lunabsd-setup: the new public key becomes `files/pkg/lunabsd.pub`,
+   the old one moves to `files/pkg/retired/`. Merge; this repository
+   publishes it, still signed with the old key.
+2. Wait. Every `sysup` runs `lunapkg_configure`, which replaces a retired
+   LunaBSD key with the current one (never a key it does not know).
+3. Then `keys/lunabsd.pub` here and the `PKG_SIGNING_KEY` secret change to
+   the new key. A system that ran no `sysup` in between says so at its
+   next `sysup` ("could not be used ... not signed with ..."); running the
+   bootstrap one-liner's `finish` stage brings it back.

@@ -36,6 +36,7 @@ version_of() { awk -v n="$1" '$1 == n { print $2 }' "$WORK/versions"; }
 owner_of() { pkg which -q "$1" 2>/dev/null | sed 's/-[^-]*$//'; }
 names() { pkg query -g '%n' 'lunabsd-*' 2>/dev/null | sort | tr '\n' ' '; }
 
+info "pkg $(pkg -v), ABI $ABI"
 [ -d "$CAT" ] || { echo "FAIL: no catalogue for this system's ABI ($ABI) in $SITE"; exit 1; }
 _sig=no
 tar -tf "$CAT/packagesite.pkg" 2>/dev/null | grep -qx signature && _sig=yes
@@ -58,6 +59,9 @@ P install -y lunabsd-setup > "$WORK/install.log" 2>&1; ok "pkg install lunabsd-s
 ok "its dependencies came too" "lunabsd-branding lunabsd-caelestia lunabsd-setup " "$(names)"
 cmp -s "$SHARE/setup.sh" "$WORK/tree/setup.sh"; ok "setup.sh is the packaged one now" 0 $?
 ok "a file of the old copy that no package has stays" "the user's own" "$(cat "$SHARE/stray.txt" 2>&1)"
+# pkg keeps a file it replaces that no package had as FILE.pkgsave
+# (lunabsd-setup's switch to the package moves the old copy away first)
+ok "the old copy's setup.sh was kept as setup.sh.pkgsave" old "$(cat "$SHARE/setup.sh.pkgsave" 2>&1)"
 ok "the freebsd-setup command" "$SHARE/setup.sh" "$(readlink /usr/local/sbin/freebsd-setup)"
 ok "setup.sh can be run (its mode came along)" "$(stat -f %Lp "$WORK/tree/setup.sh")" "$(stat -f %Lp "$SHARE/setup.sh")"
 _bf=$(sed -n '3p' "$WORK/stage/lunabsd-branding.plist")
@@ -82,12 +86,14 @@ say "measured: a second repository that cannot be reached"
 printf 'Broken: { url: "http://127.0.0.1:9/nothing", signature_type: "none", enabled: yes }\n' > "$RC/Broken.conf"
 P update -f > /dev/null 2>&1; info "pkg update: exit $?"
 P upgrade -y > /dev/null 2>&1; info "pkg upgrade: exit $?"
-P delete -y lunabsd-caelestia > /dev/null 2>&1
-P install -y lunabsd-caelestia > /dev/null 2>&1; info "pkg install of a package of the reachable one: exit $?"
-P install -y -r LunaBSD lunabsd-caelestia > /dev/null 2>&1; info "pkg install -r LunaBSD: exit $?"
+# (lunabsd-setup: nothing depends on it; pkg delete also removes what depends on a package)
+P delete -y lunabsd-setup > /dev/null 2>&1
+P install -y lunabsd-setup > /dev/null 2>&1; info "pkg install of a package of the reachable one: exit $?"
+P delete -y lunabsd-setup > /dev/null 2>&1
+P install -y -r LunaBSD lunabsd-setup > /dev/null 2>&1; info "pkg install -r LunaBSD: exit $?"
 P update -f -r LunaBSD > /dev/null 2>&1; info "pkg update -r LunaBSD: exit $?"
 rm -f "$RC/Broken.conf"
-P install -y lunabsd-caelestia > /dev/null 2>&1
+P install -y lunabsd-setup > /dev/null 2>&1
 ok "(all three installed again)" "lunabsd-branding lunabsd-caelestia lunabsd-setup " "$(names)"
 
 say "an upgrade: a changed file arrives, a dropped one goes"
@@ -125,12 +131,13 @@ if [ "$EXPECT_SIGNED" = yes ]; then
 		conf LunaBSD "$_u" yes
 		P update -f > "$WORK/refused-$_how.log" 2>&1; _rc=$?
 		ok "signed with $_how key: pkg update refuses it" refused "$([ "$_rc" -ne 0 ] && echo refused || echo "accepted (exit 0)")"
+		[ "$_rc" -ne 0 ] || { echo "  pkg update said:"; sed 's/^/    /' "$WORK/refused-$_how.log"; echo "  the configuration:"; sed 's/^/    /' "$RC"/*.conf; }
 	done
 fi
 
 say "removing the packages"
 pkg delete -y lunabsd-setup lunabsd-branding lunabsd-caelestia > /dev/null 2>&1; ok "pkg delete" 0 $?
-ok "only the user's own file is left" "stray.txt" "$(cd "$SHARE" && find . -type f | sed 's|^\./||' | tr '\n' ' ' | sed 's/ $//')"
+ok "only the user's own file and pkg's backup are left" "setup.sh.pkgsave stray.txt" "$(cd "$SHARE" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 ok "the freebsd-setup command went too" no "$([ -L /usr/local/sbin/freebsd-setup ] && echo yes || echo no)"
 info "folders left in $SHARE after removing: $(find "$SHARE" -mindepth 1 -type d | wc -l | tr -d ' ')"
 

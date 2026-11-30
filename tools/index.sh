@@ -1,8 +1,10 @@
 #!/bin/sh
-# tools/index.sh VERSIONS "ABIS" "BRANCHES" - the site's index.html (stdout):
+# tools/index.sh VERSIONS_TXT WORK_VERSIONS "ABIS" "BRANCHES" - the site's
+# index.html (stdout): VERSIONS_TXT is the site's versions.txt (NAME[@BRANCH]
+# VERSION COMMIT), WORK_VERSIONS prepare.sh's (where each package comes from).
 # what this is, how a system uses it, which packages it has.
 set -eu
-VERSIONS=$1 ABIS=$2 BRANCHES=$3
+VERSIONS=$1 WORKV=$2 ABIS=$3 BRANCHES=$4
 esc() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
 
 cat <<'EOF'
@@ -52,13 +54,16 @@ write <code>/usr/local/etc/pkg/repos/LunaBSD.conf</code>
 <table>
 <tr><th>Package</th><th>Version</th><th>Source</th></tr>
 EOF
-while read -r _n _v _e _c _p; do
-	# (files of the tree come from lunabsd-setup)
+while read -r _nb _v _c; do
+	# an app is NAME@BRANCH (built against that branch's Qt); files of the tree come from lunabsd-setup
+	_n=${_nb%@*}
+	_br=""
+	[ "$_n" = "$_nb" ] || _br=" (${_nb#*@})"
 	_rn=$_n
-	[ "$_p" = files ] && _rn=lunabsd-setup
+	[ "$(awk -v n="$_n" '$1 == n { print $5 }' "$WORKV")" = files ] && _rn=lunabsd-setup
 	_repo=$(cat "$(dirname "$0")/../sources.conf" "$(dirname "$0")/../apps.conf" | awk -v n="$_rn" '$1 == n { print $2; exit }')
-	printf '<tr><td>%s</td><td>%s</td><td><a href="https://github.com/%s/commit/%s">%s</a></td></tr>\n' \
-		"$(printf %s "$_n" | esc)" "$(printf %s "$_v" | esc)" "$_repo" "$_c" "$(printf %.12s "$_c")"
+	printf '<tr><td>%s%s</td><td>%s</td><td><a href="https://github.com/%s/commit/%s">%s</a></td></tr>\n' \
+		"$(printf %s "$_n" | esc)" "$_br" "$(printf %s "$_v" | esc)" "$_repo" "$_c" "$(printf %.12s "$_c")"
 done < "$VERSIONS"
 printf '</table>\n<p>Catalogues: '
 for _a in $ABIS; do for _b in $BRANCHES; do printf '<code>%s/%s</code> ' "$(printf %s "$_a" | esc)" "$_b"; done; done

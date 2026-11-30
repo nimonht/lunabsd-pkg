@@ -79,7 +79,9 @@ ok "the catalogue is signed: $EXPECT_SIGNED" "$EXPECT_SIGNED" "$_sig"
 say "the catalogue"
 conf LunaBSD "$CAT" "$EXPECT_SIGNED"
 P update -f > "$WORK/update.log" 2>&1; ok "pkg update reads it" 0 $?
-ok "it has every package, at its version" "$(awk '{ print $1, $2 }' "$WORK/versions" | sort | tr '\n' ';')" \
+# (versions.txt: an app is NAME@BRANCH, built against that branch's Qt)
+ok "it has every package, at its version" \
+	"$(awk '$1 !~ /@/ { print $1, $2 } $1 ~ /@latest$/ { sub("@latest$", "", $1); print $1, $2 }' "$SITE/versions.txt" | sort | tr '\n' ';')" \
 	"$(P rquery -r LunaBSD '%n %v' | sort | tr '\n' ';')"
 
 say "a LunaBSD system of today: the tree is a plain copy, no package owns it"

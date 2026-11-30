@@ -9,8 +9,9 @@
 #
 # The compiled apps (apps.conf) are built before, per package branch, by
 # tools/build-app.sh in VMs of their own (never where the signing key is):
-# WORK/apps/<branch>/<package>-<version>.pkg, which this puts in that
-# branch's catalogues.
+# WORK/apps/<branch>/<package>-<version>.pkg and WORK/apps/<branch>/versions
+# (their version there carries the Qt they were built against), which this
+# puts in that branch's catalogues. In versions.txt an app is NAME@BRANCH.
 #
 # PKG_SIGNING_KEY_FILE=FILE signs the catalogues with that RSA key (the CI's
 # secret; never in this repository). Without it they are unsigned: for pull
@@ -54,7 +55,8 @@ deps() {
 
 rm -rf "$WORK/stage" "$WORK/pkgs"
 mkdir -p "$WORK/stage" "$WORK/pkgs"
-_others=$(awk '$5 != "." { print $5 }' "$WORK/versions")
+# the parts of the tree that are packages of their own
+_others=$(awk '$5 != "." && $5 != "files" && $5 != "cargo" { print $5 }' "$WORK/versions")
 
 while read -r _name _version _epoch _commit _place; do
 	[ "$_place" = cargo ] && continue
@@ -102,7 +104,7 @@ while read -r _name _version _epoch _commit _place; do
 	echo "built $_name $_version ($(wc -l < "$WORK/stage/$_name.plist" | tr -d ' ') plist lines, $(printf %.12s "$_commit"))"
 done < "$WORK/versions"
 
-_apps=$(awk '$5 == "cargo" { print $1 "-" $2 }' "$WORK/versions")
+_apps=$(awk '$5 == "cargo" { print $1 }' "$WORK/versions")
 rm -rf "$SITE"
 for _abi in $ABIS; do
 	for _br in $BRANCHES; do
@@ -111,10 +113,11 @@ for _abi in $ABIS; do
 		cp "$WORK/pkgs/"*.pkg "$_d/All/"
 		# the apps built against this branch's Qt, for this ABI: every one, or no catalogue
 		for _a in $_apps; do
-			_f="$WORK/apps/$_br/$_a.pkg"
-			[ -f "$_f" ] || die "no $_a.pkg for $_br in $WORK/apps/$_br (tools/build-app.sh makes it)"
+			_av=$(awk -v n="$_a" '$1 == n { print $2 }' "$WORK/apps/$_br/versions" 2> /dev/null)
+			_f="$WORK/apps/$_br/$_a-$_av.pkg"
+			[ -n "$_av" ] && [ -f "$_f" ] || die "no $_a package for $_br in $WORK/apps/$_br (tools/build-app.sh makes it)"
 			_fa=$(pkg query -F "$_f" '%q')
-			[ "$_fa" = "$_abi" ] || die "$_a.pkg ($_br) is for $_fa, not $_abi"
+			[ "$_fa" = "$_abi" ] || die "$_a-$_av.pkg ($_br) is for $_fa, not $_abi"
 			cp "$_f" "$_d/All/"
 		done
 		if [ -n "$KEY" ]; then pkg repo -q "$_d" "rsa:$KEY" < /dev/null
@@ -124,6 +127,11 @@ for _abi in $ABIS; do
 done
 
 cp "$HERE/keys/lunabsd.pub" "$SITE/lunabsd.pub"
-awk '{ print $1, $2, $4 }' "$WORK/versions" > "$SITE/versions.txt"
-sh "$HERE/tools/index.sh" "$WORK/versions" "$ABIS" "$BRANCHES" > "$SITE/index.html"
+{
+	awk '$5 != "cargo" { print $1, $2, $4 }' "$WORK/versions"
+	for _br in $BRANCHES; do
+		[ -z "$_apps" ] || awk -v b="$_br" '{ print $1 "@" b, $2, $4 }' "$WORK/apps/$_br/versions"
+	done
+} > "$SITE/versions.txt"
+sh "$HERE/tools/index.sh" "$SITE/versions.txt" "$WORK/versions" "$ABIS" "$BRANCHES" > "$SITE/index.html"
 if [ -n "$KEY" ]; then echo "signed catalogues in $SITE"; else echo "UNSIGNED catalogues in $SITE (not for publishing)"; fi

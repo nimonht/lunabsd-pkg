@@ -76,9 +76,13 @@ commit is a new version, the same commit the same one) and
 `packages/REVISION`, raised when the packaging changes but the sources do not.
 Before publishing, `tools/check-site.sh` refuses a catalogue that is not
 signed and a version that goes back (or repeats from another commit).
-An app rebuilt against a newer Qt of its branch keeps its version (same
-commit): systems keep the build they have, which Qt's compatibility within
-Qt 6 lets run on the newer Qt.
+An app's version also carries the Qt it was built against
+(`0.1.0.13.61103_1`: Qt 6.11.3), so the two branches' builds differ and
+`versions.txt` names them `lunabsd-hello@latest` and `@quarterly`. The QML
+compiled into the program uses Qt's private API (`Qt_6_PRIVATE_API`, seen
+with `readelf -V`), which Qt promises only for the release it was built
+against; as FreeBSD's ports do for such programs, a new Qt in a branch makes
+a new version, and `pkg upgrade` replaces the app along with Qt.
 
 ## The signing key
 

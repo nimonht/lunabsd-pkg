@@ -15,6 +15,14 @@
 # (packages/<name>.deps: ours at the version WORK/versions gives them,
 # FreeBSD's at the version this branch has). Before packaging, the program's
 # --self-test must pass off screen.
+#
+# The version is WORK/versions' with the Qt it is built against added
+# (0.1.0.13_1 against Qt 6.11.3: 0.1.0.13.61103_1), written to OUT/versions.
+# The QML compiled into the program (qmlcachegen) uses Qt's private API
+# (symbol version Qt_6_PRIVATE_API), which is only promised to work with the
+# Qt release it was built against: as FreeBSD's ports do with the programs
+# that use it, a new Qt gives a new version, so pkg upgrade replaces the app
+# together with Qt.
 set -eu
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -54,8 +62,12 @@ pkg install -y $_need > /dev/null || die "pkg install $_need failed"
 QMAKE=$(ls /usr/local/lib/qt6/bin/qmake /usr/local/bin/qmake6 2> /dev/null | head -1)
 [ -n "$QMAKE" ] || die "no qmake for Qt 6"
 export QMAKE
-_qt=$(pkg query '%v' qt6-base)
-echo "building against Qt $_qt (qt6-base), $(rustc --version), $ABI"
+_qt=$(pkg query '%v' qt6-declarative)
+[ -n "$_qt" ] || die "qt6-declarative is not installed"
+# 6.11.3_1 -> 61103 (major, minor and patch; port revision and epoch dropped)
+_qc=$(echo "${_qt%%[_,]*}" | awk -F. '{ printf "%d", $1 * 10000 + $2 * 100 + $3 }')
+echo "building against Qt $_qt (qt6-declarative; in the versions: $_qc), $(rustc --version), $ABI"
+: > "$OUT/versions"
 
 # deps NAME: the manifest's deps block
 deps() {
@@ -79,8 +91,11 @@ deps() {
 
 _rt=$(mktemp -d)
 chmod 700 "$_rt"
-while read -r _n _v _e _c _p; do
+while read -r _n _wv _e _c _p; do
 	[ "$_p" = cargo ] || continue
+	# BASE[_REVISION] -> BASE.QT[_REVISION]
+	_v="${_wv%%_*}.$_qc"
+	[ "$_wv" = "${_wv%%_*}" ] || _v="${_v}_${_wv#*_}"
 	_src="$WORK/src/$(src_of "$_n")"
 	[ -f "$_src/Cargo.lock" ] || die "$_n: no Cargo.lock (cargo build --locked needs it)"
 	for _f in "data/$_n.desktop" "data/$_n.svg"; do
@@ -120,7 +135,8 @@ while read -r _n _v _e _c _p; do
 	[ -f "$OUT/$_n-$_v.pkg" ] || die "pkg create made no $_n-$_v.pkg"
 	# Qt's symbol versions the program needs (a Qt_6.N one would not load with an older Qt)
 	_qv=$(readelf -V "$_bin" 2> /dev/null | sed -n 's/.*Name: \(Qt_[0-9A-Za-z_.]*\).*/\1/p' | sort -u | tr '\n' ' ')
-	printf '%s %s %s qt6-base-%s %s\n' "$_n" "$_v" "$ABI" "$_qt" "$(rustc --version | awk '{ print $2 }')" >> "$OUT/built.txt"
+	printf '%s %s %s %s cargo\n' "$_n" "$_v" "$_e" "$_c" >> "$OUT/versions"
+	printf '%s %s %s qt6-declarative-%s rust-%s\n' "$_n" "$_v" "$ABI" "$_qt" "$(rustc --version | awk '{ print $2 }')" >> "$OUT/built.txt"
 	echo "built $_n $_v for $ABI against Qt $_qt (Qt symbol versions it needs: ${_qv:-none})"
 done < "$WORK/versions"
 rm -rf "$_rt"

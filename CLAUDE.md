@@ -9,7 +9,9 @@ ran (say where: CI's FreeBSD VM, the dev VM, real hardware).
   architecture-independent (`abi: FreeBSD:15:*`), except the compiled apps
   (apps.conf: lunabsd-hello), built on FreeBSD 15.1 (LunaBSD's release) per
   package branch, against that branch's Qt, by tools/build-app.sh in a VM
-  of their own: cargo never runs where the signing key is.
+  of their own: cargo never runs where the signing key is. Their version
+  carries the Qt they are built against (private API: a new Qt must bring a
+  new build), so it differs per branch: `NAME@BRANCH` in versions.txt.
 - `lunabsd-helper` (from lunabsd-setup's tree) must never depend on
   `lunabsd-setup`: installing the apps would then put that package over a
   plain copy of the tree that is newer than it.

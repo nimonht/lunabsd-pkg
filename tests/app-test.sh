@@ -26,7 +26,8 @@ ok() {
 }
 info() { echo "info: $*"; }
 say() { printf '\n### %s\n' "$*"; }
-version_of() { awk -v n="$1" '$1 == n { print $2 }' "$WORK/versions"; }
+# the site's versions.txt: an app is NAME@BRANCH (its version carries the Qt it is built against)
+site_version() { awk -v n="$1" '$1 == n { print $2 }' "$SITE/versions.txt"; }
 mode() { stat -f '%Lp %Su:%Sg' "$1" 2> /dev/null || echo missing; }
 
 _apps=$(awk '$5 == "cargo" { print $1 }' "$WORK/versions")
@@ -47,9 +48,10 @@ if [ "$EXPECT_SIGNED" = yes ]; then _s="signature_type: \"pubkey\", pubkey: \"$H
 else _s='signature_type: "none"'; fi
 printf 'LunaBSD: { url: "file://%s", %s, enabled: yes }\n' "$CAT" "$_s" > /usr/local/etc/pkg/repos/LunaBSD.conf
 pkg update -f > "$WORK/app-update.log" 2>&1; ok "pkg update" 0 $?
-for _a in $_apps lunabsd-helper; do
-	ok "$_a is in the $BRANCH catalogue at its version" "$(version_of "$_a")" "$(pkg rquery -r LunaBSD '%v' "$_a")"
+for _a in $_apps; do
+	ok "$_a is in the $BRANCH catalogue at its version" "$(site_version "$_a@$BRANCH")" "$(pkg rquery -r LunaBSD '%v' "$_a")"
 done
+ok "lunabsd-helper is in the $BRANCH catalogue at its version" "$(site_version lunabsd-helper)" "$(pkg rquery -r LunaBSD '%v' lunabsd-helper)"
 info "rust installed: $(pkg info -e rust && echo yes || echo no) (must be no: a fresh machine)"
 
 say "installing LunaBSD Hello"

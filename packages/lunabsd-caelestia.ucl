@@ -1,0 +1,16 @@
+# lunabsd-caelestia: the Caelestia shell build. build.sh adds version and deps.
+name: "lunabsd-caelestia"
+origin: "lunabsd/lunabsd-caelestia"
+comment: "Builds the Caelestia shell for Hyprland on FreeBSD"
+www: "https://github.com/nimonht/lunabsd-caelestia"
+maintainer: "nimonht@users.noreply.github.com"
+prefix: "/usr/local"
+abi: "FreeBSD:15:*"
+categories: [ "sysutils" ]
+licenselogic: "single"
+licenses: [ "BSD2CLAUSE" ]
+desc: <<EOD
+The scripts and shims that build the Caelestia shell (Quickshell) from source
+on FreeBSD, in /usr/local/share/freebsd-setup/caelestia. The shell itself is
+built on the computer: doas freebsd-setup caelestia.
+EOD

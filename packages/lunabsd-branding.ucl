@@ -1,0 +1,17 @@
+# lunabsd-branding: LunaBSD's artwork. build.sh adds version and deps.
+name: "lunabsd-branding"
+origin: "lunabsd/lunabsd-branding"
+comment: "LunaBSD's artwork: logo, wallpapers, boot menu pictures"
+www: "https://github.com/nimonht/lunabsd-branding"
+maintainer: "nimonht@users.noreply.github.com"
+prefix: "/usr/local"
+abi: "FreeBSD:15:*"
+categories: [ "sysutils" ]
+licenselogic: "single"
+licenses: [ "BSD2CLAUSE" ]
+desc: <<EOD
+All of LunaBSD's artwork: the logo and wordmark, the day and night
+wallpapers, the boot menu pictures, the KDE Plasma wallpaper package and the
+terminal logo, in /usr/local/share/freebsd-setup/branding. lunabsd-setup's
+branding stage puts them in place: doas freebsd-setup branding.
+EOD

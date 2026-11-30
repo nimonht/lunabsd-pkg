@@ -1,0 +1,20 @@
+# lunabsd-setup: the core of the LunaBSD tree. build.sh adds version and deps.
+name: "lunabsd-setup"
+origin: "lunabsd/lunabsd-setup"
+comment: "LunaBSD's setup: the desktop stages, the installer and freebsd-setup"
+www: "https://github.com/nimonht/lunabsd-setup"
+maintainer: "nimonht@users.noreply.github.com"
+prefix: "/usr/local"
+abi: "FreeBSD:15:*"
+categories: [ "sysutils" ]
+licenselogic: "single"
+licenses: [ "BSD2CLAUSE" ]
+desc: <<EOD
+The scripts that turn FreeBSD into the LunaBSD desktop: the setup stages
+(drivers, KDE Plasma, Hyprland, audio, printing, ...), the text installer
+(install.sh), hardware detection, and the freebsd-setup command that changes
+the choices made at installation. It lives in /usr/local/share/freebsd-setup.
+
+Updating this package updates the scripts; what they set up changes when
+they run again: doas freebsd-setup.
+EOD

@@ -1,0 +1,95 @@
+name: Packages
+
+# Builds the packages from the sources' refs (sources.conf), tests them on
+# FreeBSD, and on main publishes the signed catalogues to GitHub Pages.
+# The schedule picks up new commits of the source repositories.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 */6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: ShellCheck
+        run: shellcheck -s sh -S warning build.sh tools/*.sh tests/*.sh
+
+      - name: Sources and the tree
+        run: sh tools/prepare.sh work
+
+      - name: Signing key (main only; nothing is published unsigned)
+        if: env.PUBLISH == 'true'
+        env:
+          KEY: ${{ secrets.PKG_SIGNING_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::the PKG_SIGNING_KEY secret is missing"; exit 1; }
+          b64=$(printf '%s\n' "$KEY" | base64 -w0)
+          echo "::add-mask::$b64"
+          echo "PKG_KEY_B64=$b64" >> "$GITHUB_ENV"
+          echo "EXPECT_SIGNED=yes" >> "$GITHUB_ENV"
+
+      - name: Build and test on FreeBSD
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.1"
+          usesh: true
+          envs: "PKG_KEY_B64 EXPECT_SIGNED"
+          run: |
+            set -eu
+            if [ -n "${PKG_KEY_B64:-}" ]; then
+              umask 077
+              printf '%s' "$PKG_KEY_B64" | openssl base64 -d -A > /tmp/lunabsd.key
+              umask 022
+              PKG_SIGNING_KEY_FILE=/tmp/lunabsd.key sh build.sh work site || { rm -f /tmp/lunabsd.key; exit 1; }
+              rm -f /tmp/lunabsd.key
+            else
+              sh build.sh work site
+            fi
+            sh tests/repo-test.sh work site
+
+      - name: The site
+        if: env.PUBLISH == 'true'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+      - name: The catalogue is served
+        env:
+          BASE: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for t in 1 2 3 4 5 6; do
+            curl -fsS -o /dev/null "${BASE}FreeBSD:15:amd64/latest/meta.conf" && break
+            sleep 10
+          done
+          curl -fsS "${BASE}FreeBSD:15:amd64/latest/meta.conf"
+          curl -fsS -o /dev/null "${BASE}FreeBSD:15:amd64/quarterly/packagesite.pkg"
+          curl -fsS "${BASE}versions.txt"

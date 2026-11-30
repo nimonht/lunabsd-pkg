@@ -1,0 +1,139 @@
+#!/bin/sh
+#
+# tests/repo-test.sh WORK SITE - the built repository as a FreeBSD system
+# sees it: installs, upgrades and removes the packages ON THIS SYSTEM (as
+# root, on a throwaway machine: the CI's VM). WORK and SITE as build.sh left
+# them. EXPECT_SIGNED=yes: the catalogues must be signed with keys/lunabsd.pub
+# (and a catalogue with no signature, or another key's, must be refused).
+#
+# Only this test's repositories are used (pkg -R), never FreeBSD's.
+set -u
+
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+WORK=$(cd "${1:?usage: repo-test.sh WORK SITE}" && pwd)
+SITE=$(cd "${2:?usage: repo-test.sh WORK SITE}" && pwd)
+EXPECT_SIGNED=${EXPECT_SIGNED:-no}
+SHARE=/usr/local/share/freebsd-setup
+export ASSUME_ALWAYS_YES=yes
+ABI=$(pkg config abi)
+CAT="$SITE/$ABI/latest"
+RC=$(mktemp -d)
+pass=0 fail=0
+ok() {
+	if [ "$2" = "$3" ]; then echo "ok:   $1"; pass=$((pass + 1))
+	else echo "FAIL: $1"; echo "  expected: $2"; echo "  got:      $3"; fail=$((fail + 1)); fi
+}
+info() { echo "info: $*"; }
+P() { pkg -R "$RC" "$@"; }
+# conf NAME DIR SIGNED: this test's only repository
+conf() {
+	rm -f "$RC"/*.conf
+	if [ "$3" = yes ]; then _s="signature_type: \"pubkey\", pubkey: \"$HERE/keys/lunabsd.pub\""
+	else _s='signature_type: "none"'; fi
+	printf '%s: { url: "file://%s", %s, enabled: yes }\n' "$1" "$2" "$_s" > "$RC/$1.conf"
+}
+version_of() { awk -v n="$1" '$1 == n { print $2 }' "$WORK/versions"; }
+owner_of() { pkg which -q "$1" 2>/dev/null | sed 's/-[^-]*$//'; }
+names() { pkg query -g '%n' 'lunabsd-*' 2>/dev/null | sort | tr '\n' ' '; }
+
+[ -d "$CAT" ] || { echo "FAIL: no catalogue for this system's ABI ($ABI) in $SITE"; exit 1; }
+_sig=no
+tar -tf "$CAT/packagesite.pkg" 2>/dev/null | grep -qx signature && _sig=yes
+ok "the catalogue is signed: $EXPECT_SIGNED" "$EXPECT_SIGNED" "$_sig"
+
+say() { printf '\n### %s\n' "$*"; }
+
+say "the catalogue"
+conf LunaBSD "$CAT" "$EXPECT_SIGNED"
+P update -f > "$WORK/update.log" 2>&1; ok "pkg update reads it" 0 $?
+ok "it has every package, at its version" "$(awk '{ print $1, $2 }' "$WORK/versions" | sort | tr '\n' ';')" \
+	"$(P rquery -r LunaBSD '%n %v' | sort | tr '\n' ';')"
+
+say "a LunaBSD system of today: the tree is a plain copy, no package owns it"
+mkdir -p "$SHARE" /usr/local/sbin
+echo old > "$SHARE/setup.sh"
+echo "the user's own" > "$SHARE/stray.txt"
+ln -sf "$SHARE/setup.sh" /usr/local/sbin/freebsd-setup
+P install -y lunabsd-setup > "$WORK/install.log" 2>&1; ok "pkg install lunabsd-setup over it" 0 $?
+ok "its dependencies came too" "lunabsd-branding lunabsd-caelestia lunabsd-setup " "$(names)"
+cmp -s "$SHARE/setup.sh" "$WORK/tree/setup.sh"; ok "setup.sh is the packaged one now" 0 $?
+ok "a file of the old copy that no package has stays" "the user's own" "$(cat "$SHARE/stray.txt" 2>&1)"
+ok "the freebsd-setup command" "$SHARE/setup.sh" "$(readlink /usr/local/sbin/freebsd-setup)"
+ok "setup.sh can be run (its mode came along)" "$(stat -f %Lp "$WORK/tree/setup.sh")" "$(stat -f %Lp "$SHARE/setup.sh")"
+_bf=$(sed -n '3p' "$WORK/stage/lunabsd-branding.plist")
+ok "branding/ belongs to lunabsd-branding" lunabsd-branding "$(owner_of "/usr/local/$_bf")"
+_cf=$(sed -n '3p' "$WORK/stage/lunabsd-caelestia.plist")
+ok "caelestia/ belongs to lunabsd-caelestia" lunabsd-caelestia "$(owner_of "/usr/local/$_cf")"
+ok "no package has installer/ (the live image's)" 0 "$(pkg query -g '%Fp' 'lunabsd-*' | grep -c "^$SHARE/installer/")"
+ok "files are root's" "root:wheel" "$(stat -f %Su:%Sg "$SHARE/setup.sh")"
+pkg check -s -q lunabsd-setup lunabsd-branding lunabsd-caelestia > /dev/null 2>&1; ok "pkg check: every file as packaged" 0 $?
+
+say "reproducible: the same commit gives the same package"
+_t=$(mktemp -d)
+_e=$(awk '$1 == "lunabsd-branding" { print $3 }' "$WORK/versions")
+pkg create -t "$_e" -M "$WORK/stage/lunabsd-branding.ucl" -p "$WORK/stage/lunabsd-branding.plist" \
+	-r "$WORK/stage/lunabsd-branding" -o "$_t" > /dev/null 2>&1 < /dev/null
+if cmp -s "$_t/lunabsd-branding-$(version_of lunabsd-branding).pkg" "$WORK/pkgs/lunabsd-branding-$(version_of lunabsd-branding).pkg"; then
+	info "a second pkg create of lunabsd-branding is byte for byte the same"
+else info "a second pkg create of lunabsd-branding differs (only the version decides upgrades)"; fi
+rm -rf "$_t"
+
+say "measured: a second repository that cannot be reached"
+printf 'Broken: { url: "http://127.0.0.1:9/nothing", signature_type: "none", enabled: yes }\n' > "$RC/Broken.conf"
+P update -f > /dev/null 2>&1; info "pkg update: exit $?"
+P upgrade -y > /dev/null 2>&1; info "pkg upgrade: exit $?"
+P delete -y lunabsd-caelestia > /dev/null 2>&1
+P install -y lunabsd-caelestia > /dev/null 2>&1; info "pkg install of a package of the reachable one: exit $?"
+P install -y -r LunaBSD lunabsd-caelestia > /dev/null 2>&1; info "pkg install -r LunaBSD: exit $?"
+P update -f -r LunaBSD > /dev/null 2>&1; info "pkg update -r LunaBSD: exit $?"
+rm -f "$RC/Broken.conf"
+P install -y lunabsd-caelestia > /dev/null 2>&1
+ok "(all three installed again)" "lunabsd-branding lunabsd-caelestia lunabsd-setup " "$(names)"
+
+say "an upgrade: a changed file arrives, a dropped one goes"
+_v=$(version_of lunabsd-setup) _v2="$(version_of lunabsd-setup).1"
+_st2="$WORK/stage2"
+rm -rf "$_st2" "$WORK/pkgs2" "$WORK/site2"
+mkdir -p "$WORK/pkgs2" "$WORK/site2/All"
+cp -Rp "$WORK/stage/lunabsd-setup" "$_st2"
+_drop=$(grep '^share/freebsd-setup/docs/' "$WORK/stage/lunabsd-setup.plist" | tail -1)
+[ -n "$_drop" ] || _drop=$(grep '^share/freebsd-setup/' "$WORK/stage/lunabsd-setup.plist" | grep -v 'setup\.sh$' | tail -1)
+rm -f "$_st2/usr/local/$_drop"
+echo "# changed by repo-test" >> "$_st2$SHARE/setup.sh"
+grep -vxF "$_drop" "$WORK/stage/lunabsd-setup.plist" > "$WORK/stage2.plist"
+sed "s/^version: \"$_v\"\$/version: \"$_v2\"/" "$WORK/stage/lunabsd-setup.ucl" > "$WORK/stage2.ucl"
+pkg create -M "$WORK/stage2.ucl" -p "$WORK/stage2.plist" -r "$_st2" -o "$WORK/pkgs2" < /dev/null > /dev/null
+cp "$WORK/pkgs2/"*.pkg "$WORK/site2/All/"
+cp "$WORK/pkgs/lunabsd-branding-"*.pkg "$WORK/pkgs/lunabsd-caelestia-"*.pkg "$WORK/site2/All/"
+pkg repo -q "$WORK/site2" > /dev/null < /dev/null
+conf LunaBSD "$WORK/site2" no
+P update -f > /dev/null 2>&1 && P upgrade -y > "$WORK/upgrade.log" 2>&1; ok "pkg upgrade" 0 $?
+ok "lunabsd-setup is the new version" "$_v2" "$(pkg query %v lunabsd-setup)"
+ok "the changed file arrived" "# changed by repo-test" "$(tail -1 "$SHARE/setup.sh")"
+ok "the file the new version dropped is gone ($_drop)" no "$([ -e "/usr/local/$_drop" ] && echo yes || echo no)"
+ok "the user's own file is still there" "the user's own" "$(cat "$SHARE/stray.txt" 2>&1)"
+
+if [ "$EXPECT_SIGNED" = yes ]; then
+	say "a catalogue that is not signed with LunaBSD's key is refused"
+	for _how in none other; do
+		_u="$WORK/refused-$_how"
+		rm -rf "$_u"; mkdir -p "$_u/All"; cp "$WORK/pkgs/"*.pkg "$_u/All/"
+		if [ "$_how" = other ]; then
+			openssl genrsa -out "$WORK/other.key" 2048 2> /dev/null
+			pkg repo -q "$_u" "rsa:$WORK/other.key" > /dev/null < /dev/null
+		else pkg repo -q "$_u" > /dev/null < /dev/null; fi
+		conf LunaBSD "$_u" yes
+		P update -f > "$WORK/refused-$_how.log" 2>&1; _rc=$?
+		ok "signed with $_how key: pkg update refuses it" refused "$([ "$_rc" -ne 0 ] && echo refused || echo "accepted (exit 0)")"
+	done
+fi
+
+say "removing the packages"
+pkg delete -y lunabsd-setup lunabsd-branding lunabsd-caelestia > /dev/null 2>&1; ok "pkg delete" 0 $?
+ok "only the user's own file is left" "stray.txt" "$(cd "$SHARE" && find . -type f | sed 's|^\./||' | tr '\n' ' ' | sed 's/ $//')"
+ok "the freebsd-setup command went too" no "$([ -L /usr/local/sbin/freebsd-setup ] && echo yes || echo no)"
+info "folders left in $SHARE after removing: $(find "$SHARE" -mindepth 1 -type d | wc -l | tr -d ' ')"
+
+rm -rf "$RC"
+printf '\n%s passed, %s failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

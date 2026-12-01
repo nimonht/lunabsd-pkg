@@ -9,9 +9,13 @@
 #
 # The compiled apps (apps.conf) are built before, per package branch, by
 # tools/build-app.sh in VMs of their own (never where the signing key is):
-# WORK/apps/<branch>/<package>-<version>.pkg and WORK/apps/<branch>/versions
-# (their version there carries the Qt they were built against), which this
-# puts in that branch's catalogues. In versions.txt an app is NAME@BRANCH.
+# WORK/apps/<branch>/<package>-<version>.pkg (their version carries the Qt
+# they were built against), which this puts in that branch's catalogues. That
+# job is not trusted: only regular files and folders are accepted from it, and
+# each app's name and version are read from the package itself (its version
+# must be WORK/versions' one with the Qt code added), never from the
+# apps/<branch>/versions text, which is for people. In versions.txt an app is
+# NAME@BRANCH.
 #
 # PKG_SIGNING_KEY_FILE=FILE signs the catalogues with that RSA key (the CI's
 # secret; never in this repository). Without it they are unsigned: for pull
@@ -35,6 +39,11 @@ SITE=$2
 [ -f "$WORK/versions" ] && [ -d "$WORK/tree" ] || die "$WORK: run tools/prepare.sh first"
 command -v pkg > /dev/null || die "needs FreeBSD's pkg"
 pkg -N > /dev/null 2>&1 || env ASSUME_ALWAYS_YES=yes pkg bootstrap -f > /dev/null
+# nothing but regular files and folders may come from the apps job
+if [ -d "$WORK/apps" ]; then
+	_odd=$(find "$WORK/apps" ! -type f ! -type d)
+	[ -z "$_odd" ] || die "$WORK/apps holds more than files and folders: $_odd"
+fi
 KEY=${PKG_SIGNING_KEY_FILE:-}
 [ -z "$KEY" ] || [ -s "$KEY" ] || die "PKG_SIGNING_KEY_FILE: no key in '$KEY'"
 
@@ -106,6 +115,8 @@ done < "$WORK/versions"
 
 _apps=$(awk '$5 == "cargo" { print $1 }' "$WORK/versions")
 rm -rf "$SITE"
+rm -f "$WORK/apps.txt"
+: > "$WORK/apps.txt"
 for _abi in $ABIS; do
 	for _br in $BRANCHES; do
 		_d="$SITE/$_abi/$_br"
@@ -113,12 +124,29 @@ for _abi in $ABIS; do
 		cp "$WORK/pkgs/"*.pkg "$_d/All/"
 		# the apps built against this branch's Qt, for this ABI: every one, or no catalogue
 		for _a in $_apps; do
-			_av=$(awk -v n="$_a" '$1 == n { print $2 }' "$WORK/apps/$_br/versions" 2> /dev/null)
-			_f="$WORK/apps/$_br/$_a-$_av.pkg"
-			[ -n "$_av" ] && [ -f "$_f" ] || die "no $_a package for $_br in $WORK/apps/$_br (tools/build-app.sh makes it)"
+			_base=$(version_of "$_a")
+			_base=${_base%%_*}
+			set -- "$WORK/apps/$_br/$_a"-*.pkg
+			[ $# -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] || die "$_br: need exactly one $_a-VERSION.pkg in $WORK/apps/$_br (tools/build-app.sh makes it)"
+			_f=$1
+			_q=$(pkg query -F "$_f" '%n %v' < /dev/null) || die "$_f is not a package"
+			_pn=${_q% *}
+			_av=${_q#* }
+			[ "$_pn" = "$_a" ] || die "$_f is the package $_pn, not $_a"
+			_rest=${_av#"$_base".}
+			_qt=${_rest%%_*}
+			_rev=${_rest#"$_qt"}
+			case $_rest in
+			"$_av" | '' | *[!0-9_]*) die "$_f: version $_av is not $_base.QTCODE[_REVISION]" ;;
+			esac
+			case $_qt in '' | *[!0-9]*) die "$_f: version $_av is not $_base.QTCODE[_REVISION]" ;; esac
+			case $_rev in '' | _[0-9]*) ;; *) die "$_f: version $_av is not $_base.QTCODE[_REVISION]" ;; esac
+			case ${_rev#_} in *[!0-9]*) die "$_f: version $_av is not $_base.QTCODE[_REVISION]" ;; esac
+			[ "$(basename "$_f")" = "$_pn-$_av.pkg" ] || die "$_f should be called $_pn-$_av.pkg"
 			_fa=$(pkg query -F "$_f" '%q')
 			[ "$_fa" = "$_abi" ] || die "$_a-$_av.pkg ($_br) is for $_fa, not $_abi"
 			cp "$_f" "$_d/All/"
+			echo "$_a@$_br $_av $(awk -v n="$_a" '$1 == n { print $4 }' "$WORK/versions")" >> "$WORK/apps.txt"
 		done
 		if [ -n "$KEY" ]; then pkg repo -q "$_d" "rsa:$KEY" < /dev/null
 		else pkg repo -q "$_d" < /dev/null; fi
@@ -129,9 +157,7 @@ done
 cp "$HERE/keys/lunabsd.pub" "$SITE/lunabsd.pub"
 {
 	awk '$5 != "cargo" { print $1, $2, $4 }' "$WORK/versions"
-	for _br in $BRANCHES; do
-		[ -z "$_apps" ] || awk -v b="$_br" '{ print $1 "@" b, $2, $4 }' "$WORK/apps/$_br/versions"
-	done
+	sort -u "$WORK/apps.txt"
 } > "$SITE/versions.txt"
 sh "$HERE/tools/index.sh" "$SITE/versions.txt" "$WORK/versions" "$ABIS" "$BRANCHES" > "$SITE/index.html"
 if [ -n "$KEY" ]; then echo "signed catalogues in $SITE"; else echo "UNSIGNED catalogues in $SITE (not for publishing)"; fi

@@ -12,6 +12,11 @@ ran (say where: CI's FreeBSD VM, the dev VM, real hardware).
   of their own: cargo never runs where the signing key is. Their version
   carries the Qt they are built against (private API: a new Qt must bring a
   new build), so it differs per branch: `NAME@BRANCH` in versions.txt.
+- Only regular files and folders cross from the apps job (CI checks before
+  the signing key is read, build.sh again); build.sh reads the apps' names
+  and versions from the packages' own manifests (`pkg query -F`), never from
+  apps/BRANCH/versions. `packages/REMOVED` (one name a line, may be absent)
+  lists packages deliberately dropped, which check-site.sh otherwise refuses.
 - `lunabsd-helper` (from lunabsd-setup's tree) must never depend on
   `lunabsd-setup`: installing the apps would then put that package over a
   plain copy of the tree that is newer than it.

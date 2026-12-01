@@ -5,11 +5,15 @@
 # package goes back. A version lower than the published one, or the same
 # version from another commit (a source's history rewritten), would never
 # reach systems that have the published one: pkg upgrades only to higher
-# versions. PUBLISHED_VERSIONS is the live site's versions.txt (missing: the
+# versions. A name (NAME or NAME@BRANCH) of the published versions.txt that
+# the new one lacks would silently vanish from systems' updates: refused,
+# unless packages/REMOVED (next to tools/, one name a line, may be absent)
+# lists it. PUBLISHED_VERSIONS is the live site's versions.txt (missing: the
 # first publication).
 set -eu
 SITE=${1:?usage: check-site.sh SITE [PUBLISHED_VERSIONS]}
 PUB=${2:-}
+REMOVED=${REMOVED_FILE:-$(dirname "$0")/../packages/REMOVED}
 bad=0
 n=0
 for _c in "$SITE"/*/*/packagesite.pkg; do
@@ -33,6 +37,13 @@ if [ -n "$PUB" ] && [ -s "$PUB" ]; then
 			bad=1
 		fi
 	done < "$SITE/versions.txt"
+	while read -r _n _rest; do
+		[ -n "$_n" ] || continue
+		awk -v n="$_n" '$1 == n { f = 1 } END { exit !f }' "$SITE/versions.txt" && continue
+		if [ -f "$REMOVED" ] && grep -qx -- "$_n" "$REMOVED"; then continue; fi
+		echo "$_n: published before, missing now (list it in packages/REMOVED if that is meant)"
+		bad=1
+	done < "$PUB"
 fi
 [ "$bad" -eq 0 ] && echo "$n catalogues signed; no package goes back"
 exit "$bad"

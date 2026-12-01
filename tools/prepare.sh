@@ -36,7 +36,7 @@ fetch() {
 	else _url="https://github.com/$2.git"; fi
 	_ref=$3
 	if [ -n "${SOURCES_BRANCH:-}" ] && [ "$SOURCES_BRANCH" != "$_ref" ] &&
-		git ls-remote --exit-code --heads "$_url" "$SOURCES_BRANCH" > /dev/null 2>&1; then
+		git ls-remote --exit-code --heads "$_url" "refs/heads/$SOURCES_BRANCH" > /dev/null 2>&1; then
 		info "$1: branch $SOURCES_BRANCH (instead of $_ref)"
 		_ref=$SOURCES_BRANCH
 	fi

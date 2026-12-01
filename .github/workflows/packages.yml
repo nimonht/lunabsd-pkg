@@ -43,6 +43,9 @@ jobs:
       - name: ShellCheck
         run: shellcheck -s sh -S warning build.sh tools/*.sh tests/*.sh
 
+      - name: check-site.sh test
+        run: sh tests/check-site-test.sh
+
       - name: Sources and the tree
         env:
           SOURCES_BRANCH: ${{ github.ref != 'refs/heads/main' && (github.head_ref || github.ref_name) || '' }}
@@ -115,14 +118,32 @@ jobs:
           pattern: apps-*
           merge-multiple: true
 
+      # The apps job runs cargo, as root in its VM: whatever its tar holds is
+      # not trusted. It is unpacked into an empty folder of its own (never
+      # here, where build.sh and tools/ would run next to the key), and only
+      # its regular .pkg files are taken.
       - name: The tree and the apps
         run: |
           tar -xf work.tar
-          for t in apps-*.tar; do tar -xf "$t"; done
-          mkdir -p apps
-          mv apps work/apps
-          rm -f work.tar apps-*.tar
+          rm -f work.tar
+          for b in quarterly latest; do
+            mkdir -p "work/apps/$b"
+            u=$(mktemp -d)
+            tar -xf "apps-$b.tar" -C "$u"
+            if [ -d "$u/apps/$b" ]; then
+              find "$u/apps/$b" -maxdepth 1 -type f -name 'lunabsd-*.pkg' -exec cp -p {} "work/apps/$b/" \;
+            fi
+            rm -rf "$u"
+          done
+          rm -f apps-*.tar
           ls -lR work/apps
+
+      # the apps job is not trusted (cargo runs third-party build scripts):
+      # only regular files and folders may cross, before any secret is read
+      - name: Only files and folders from the apps job
+        run: |
+          odd=$(find work/apps ! -type f ! -type d)
+          [ -z "$odd" ] || { printf '::error::not a plain file or folder in the apps: %s\n' "$odd"; exit 1; }
 
       - name: Signing key (main only; nothing is published unsigned)
         if: env.PUBLISH == 'true'

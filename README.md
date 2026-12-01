@@ -76,6 +76,11 @@ commit is a new version, the same commit the same one) and
 `packages/REVISION`, raised when the packaging changes but the sources do not.
 Before publishing, `tools/check-site.sh` refuses a catalogue that is not
 signed and a version that goes back (or repeats from another commit).
+Only regular files and folders are accepted from the apps job, and build.sh
+reads each app's name and version from the package's own manifest, not from
+the apps' `versions` text. A package that was published and is missing from
+the new `versions.txt` is refused too, unless `packages/REMOVED` (one name a
+line) lists it (`tests/check-site-test.sh` tests this).
 An app's version also carries the Qt it was built against
 (`0.1.0.13.61103_1`: Qt 6.11.3), so the two branches' builds differ and
 `versions.txt` names them `lunabsd-hello@latest` and `@quarterly`. The QML

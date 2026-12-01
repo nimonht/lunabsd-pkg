@@ -1,8 +1,7 @@
 # lunabsd-pkg
 
 LunaBSD's package repository: LunaBSD's own software as FreeBSD packages,
-so `pkg upgrade` (and `sysup`) keeps it up to date on installed systems,
-like an extra repository in Linux's `pkgtool.conf`
+so `pkg upgrade` (and `sysup`) keeps it up to date on installed systems
 ([lunabsd-setup's docs/RESTRUCTURE.md](https://github.com/nimonht/lunabsd-setup/blob/main/docs/RESTRUCTURE.md)).
 
 It is published at **https://nimonht.github.io/lunabsd-pkg/**, one signed

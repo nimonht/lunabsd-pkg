@@ -123,10 +123,13 @@ ok "polkit knows every one of the helper's actions" "autoremove clean install re
 	"$(pkaction 2> /dev/null | sed -n 's/^org\.lunabsd\.helper\.//p' | sort | tr '\n' ' ' | sed 's/ $//')"
 _rt=/tmp/rt-probe
 rm -rf "$_rt"; install -d -m 700 -o probe "$_rt"
-# U SECONDS ARGS: lunabsd-hello as probe, off screen (its output in $WORK/hello.log)
+# U SECONDS ARGS: lunabsd-hello as probe, off screen (its output in $WORK/hello.log).
+# timeout --foreground: without it, timeout(1) adopts every process started
+# below it and waits for all of them, and a service Hello switches on (a
+# daemon running as root) never ends.
 U() {
 	_t=$1; shift
-	su probe -c "cd && env XDG_RUNTIME_DIR=$_rt QT_QPA_PLATFORM=offscreen timeout $_t /usr/local/bin/lunabsd-hello $*" \
+	su probe -c "cd && env XDG_RUNTIME_DIR=$_rt QT_QPA_PLATFORM=offscreen timeout --foreground $_t /usr/local/bin/lunabsd-hello $*" \
 		< /dev/null > "$WORK/hello.log" 2>&1
 }
 U 120 --self-test; _rc=$?

@@ -151,6 +151,32 @@ grep -E '^(qml: )?(status|finished|FAIL)' "$WORK/hello.log" | sed 's/^/  /'
 U 120 --self-test --try-action service:ntpd:off; _rc=$?
 ok "... and off again" "0 NO" "$_rc $(sysrc -n ntpd_enable)"
 
+if awk '$1 == "lunabsd-packageinstaller" && $5 == "cargo" { f = 1 } END { exit !f }' "$WORK/versions"; then
+	say "LunaBSD Software (the package installer), as a user"
+	pkg install -y lunabsd-packageinstaller > "$WORK/pi-install.log" 2>&1; ok "pkg install lunabsd-packageinstaller" 0 $?
+	ok "the program" "755 root:wheel" "$(mode /usr/local/bin/lunabsd-packageinstaller)"
+	ok "its menu entry" "644 root:wheel" "$(mode /usr/local/share/applications/lunabsd-packageinstaller.desktop)"
+	# PI SECONDS ARGS: as probe, off screen (output in $WORK/pi.log)
+	PI() {
+		_t=$1; shift
+		su probe -c "cd && env XDG_RUNTIME_DIR=$_rt QT_QPA_PLATFORM=offscreen timeout --foreground $_t /usr/local/bin/lunabsd-packageinstaller $*" \
+			< /dev/null > "$WORK/pi.log" 2>&1
+	}
+	PI 180 --self-test; _rc=$?
+	ok "lunabsd-packageinstaller --self-test (the real catalogue, as a user)" "0 yes" "$_rc $(grep -q 'SELF-TEST OK' "$WORK/pi.log" && echo yes || echo no)"
+	grep 'SELF-TEST' "$WORK/pi.log"
+	PI 60 --check-apps; ok "every one of LunaBSD's picks is in the $BRANCH catalogue" 0 $?
+	tail -1 "$WORK/pi.log"
+	pkg delete -y figlet > /dev/null 2>&1
+	PI 300 --self-test --try-action install:figlet; _rc=$?
+	ok "it installs a program through pkexec and the helper" "0 yes" "$_rc $(pkg info -e figlet && echo yes || echo no)"
+	grep -E '^(qml: )?(status|finished|FAIL)' "$WORK/pi.log" | sed 's/^/  /'
+	PI 300 --self-test --try-action remove:figlet; _rc=$?
+	ok "... and removes it again (after showing what would go)" "0 no" "$_rc $(pkg info -e figlet && echo yes || echo no)"
+	grep -E '^(qml: )?(plan|status|finished|FAIL)' "$WORK/pi.log" | sed 's/^/  /'
+	pkg delete -y lunabsd-packageinstaller > /dev/null 2>&1; ok "pkg delete lunabsd-packageinstaller" 0 $?
+fi
+
 say "show at start"
 rm -rf /home/probe/.config/autostart /usr/local/etc/xdg/autostart/lunabsd-hello.desktop
 U 10 --autostart; ok "no autostart entry: --autostart quits at once" 0 $?

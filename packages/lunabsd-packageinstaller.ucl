@@ -1,0 +1,18 @@
+# lunabsd-packageinstaller: the software installer (compiled: tools/build-app.sh
+# adds abi, version and deps, per package branch).
+name: "lunabsd-packageinstaller"
+origin: "lunabsd/lunabsd-packageinstaller"
+comment: "LunaBSD's software installer: find, install and remove programs"
+www: "https://github.com/nimonht/lunabsd-packageinstaller"
+maintainer: "nimonht@users.noreply.github.com"
+prefix: "/usr/local"
+categories: [ "sysutils" ]
+licenselogic: "single"
+licenses: [ "BSD2CLAUSE" ]
+desc: <<EOD
+LunaBSD Software: LunaBSD's picks of good programs by category, a search of
+everything FreeBSD's package repositories have, and the list of what you
+installed, each with Install and Remove and a progress bar. Before removing
+something it shows what else would go with it. Changes go through
+lunabsd-helper and ask for your password.
+EOD

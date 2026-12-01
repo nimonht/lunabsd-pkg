@@ -7,7 +7,7 @@ ran (say where: CI's FreeBSD VM, the dev VM, real hardware).
 
 - Packages are named `lunabsd-*`, never replace a FreeBSD package, and are
   architecture-independent (`abi: FreeBSD:15:*`), except the compiled apps
-  (apps.conf: lunabsd-hello), built on FreeBSD 15.1 (LunaBSD's release) per
+  (apps.conf: lunabsd-hello, lunabsd-packageinstaller), built on FreeBSD 15.1 (LunaBSD's release) per
   package branch, against that branch's Qt, by tools/build-app.sh in a VM
   of their own: cargo never runs where the signing key is. Their version
   carries the Qt they are built against (private API: a new Qt must bring a

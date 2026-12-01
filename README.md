@@ -27,6 +27,7 @@ and the public key [`keys/lunabsd.pub`](keys/lunabsd.pub) at that path.
 | `lunabsd-caelestia` | [lunabsd-caelestia](https://github.com/nimonht/lunabsd-caelestia) | `/usr/local/share/freebsd-setup/caelestia` |
 | `lunabsd-helper` | [lunabsd-setup](https://github.com/nimonht/lunabsd-setup)'s `files/helper/` | `/usr/local/libexec/lunabsd-helper`, its polkit actions in `/usr/local/share/polkit-1/actions` |
 | `lunabsd-hello` | [lunabsd-hello](https://github.com/nimonht/lunabsd-hello) (compiled) | `/usr/local/bin/lunabsd-hello`, its menu entry and icon |
+| `lunabsd-packageinstaller` | [lunabsd-packageinstaller](https://github.com/nimonht/lunabsd-packageinstaller) (compiled) | `/usr/local/bin/lunabsd-packageinstaller` (LunaBSD Software), its menu entry and icon |
 
 `lunabsd-setup` depends on `lunabsd-branding` and `lunabsd-caelestia`;
 `lunabsd-hello` on `lunabsd-helper` and FreeBSD's Qt 6, polkit and IBM Plex
